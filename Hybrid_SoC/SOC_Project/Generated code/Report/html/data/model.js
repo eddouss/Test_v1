@@ -1,0 +1,1 @@
+var modelInfo = {model:"SOC_Estimator"};var modelHierarchy=[{model:"SOC_Estimator",relativePath:"_internal.html",parent:"null"},];var AddCode = true;var ProtectedModel = false;

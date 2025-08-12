@@ -1,0 +1,45 @@
+\contentsline {chapter}{\numberline {1}Introduction}{4}{chapter.1}%
+\contentsline {section}{\numberline {1.1}Purpose}{4}{section.1.1}%
+\contentsline {section}{\numberline {1.2}Scope}{4}{section.1.2}%
+\contentsline {chapter}{\numberline {2}HPPC process description and Kalman Filter Configuration Steps}{6}{chapter.2}%
+\contentsline {section}{\numberline {2.1}HPPC process description}{6}{section.2.1}%
+\contentsline {subsection}{\numberline {2.1.1}Test Setup and Initial Conditioning}{6}{subsection.2.1.1}%
+\contentsline {subsection}{\numberline {2.1.2}Pulse Power Test}{6}{subsection.2.1.2}%
+\contentsline {subsection}{\numberline {2.1.3}The Incremental OCV}{7}{subsection.2.1.3}%
+\contentsline {subsection}{\numberline {2.1.4}HPPC Equipement}{7}{subsection.2.1.4}%
+\contentsline {section}{\numberline {2.2}Parameter Extraction from HPPC Operation}{8}{section.2.2}%
+\contentsline {subsection}{\numberline {2.2.1}Noise Covariance Parameters}{8}{subsection.2.2.1}%
+\contentsline {subsection}{\numberline {2.2.2}Automatic R and Q estimation}{8}{subsection.2.2.2}%
+\contentsline {subsection}{\numberline {2.2.3}General Equivalent Circuit Model }{9}{subsection.2.2.3}%
+\contentsline {subsection}{\numberline {2.2.4}Pulse Tests to Measure Dynamic Performance}{10}{subsection.2.2.4}%
+\contentsline {subsection}{\numberline {2.2.5}Parameters Estimation}{12}{subsection.2.2.5}%
+\contentsline {subsection}{\numberline {2.2.6}Semi-Automatic Li Ion battery RC model parameters estimator}{12}{subsection.2.2.6}%
+\contentsline {chapter}{\numberline {3}Environment setup Configuration}{17}{chapter.3}%
+\contentsline {section}{\numberline {3.1}Simulink Environment Setup}{17}{section.3.1}%
+\contentsline {section}{\numberline {3.2}Model configuration and calibration}{17}{section.3.2}%
+\contentsline {chapter}{\numberline {4}Simulink Blocks Description}{18}{chapter.4}%
+\contentsline {section}{\numberline {4.1}Model Architecture Overview}{18}{section.4.1}%
+\contentsline {section}{\numberline {4.2}Key Blocks Description}{19}{section.4.2}%
+\contentsline {subsection}{\numberline {4.2.1}Top level model description}{19}{subsection.4.2.1}%
+\contentsline {subsection}{\numberline {4.2.2}Second level model description}{20}{subsection.4.2.2}%
+\contentsline {subsection}{\numberline {4.2.3}UKF Unscented Kalman filter}{21}{subsection.4.2.3}%
+\contentsline {chapter}{\numberline {5}Code Generation Process}{23}{chapter.5}%
+\contentsline {section}{\numberline {5.1}Configuration}{23}{section.5.1}%
+\contentsline {section}{\numberline {5.2}Code generator }{23}{section.5.2}%
+\contentsline {subsection}{\numberline {5.2.1}Code generator process}{23}{subsection.5.2.1}%
+\contentsline {section}{\numberline {5.3}Generated Code Structure}{26}{section.5.3}%
+\contentsline {chapter}{\numberline {6}Simulink Battery model description}{27}{chapter.6}%
+\contentsline {section}{\numberline {6.1}Battery builder}{27}{section.6.1}%
+\contentsline {section}{\numberline {6.2}Battery pack}{29}{section.6.2}%
+\contentsline {chapter}{\numberline {7}Test process and code coverage}{31}{chapter.7}%
+\contentsline {section}{\numberline {7.1}Model and Software in the Loop}{31}{section.7.1}%
+\contentsline {section}{\numberline {7.2}Test vector generation}{34}{section.7.2}%
+\contentsline {chapter}{\numberline {8}Model advisor}{36}{chapter.8}%
+\contentsline {section}{\numberline {8.1}Model advisor checks}{36}{section.8.1}%
+\contentsline {section}{\numberline {8.2}Model advisor report}{37}{section.8.2}%
+\contentsline {chapter}{\numberline {9}Specification}{39}{chapter.9}%
+\contentsline {section}{\numberline {9.1}Specification file}{39}{section.9.1}%
+\contentsline {section}{\numberline {9.2}Tractability}{39}{section.9.2}%
+\contentsline {chapter}{\numberline {10}Code Integration and Deployment}{41}{chapter.10}%
+\contentsline {section}{\numberline {10.1}State of charge counting code}{41}{section.10.1}%
+\contentsline {section}{\numberline {10.2}Integration Steps}{41}{section.10.2}%

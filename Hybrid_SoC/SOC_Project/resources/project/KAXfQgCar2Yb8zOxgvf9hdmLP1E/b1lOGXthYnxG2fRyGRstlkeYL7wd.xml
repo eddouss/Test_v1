@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Info File="Model/Test_Harness/TestHarness.slx" GroupUUID="" Icon="" Name="TestHarness" Type="StartUp" Visible="0">
+    <Extension Name="StartUpPrev" Value="2fa41d4d-b76b-4a4f-ad39-0b05a5f0655c"/>
+</Info>

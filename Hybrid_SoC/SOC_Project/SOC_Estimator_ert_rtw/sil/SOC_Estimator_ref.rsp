@@ -1,0 +1,3 @@
+../instrumented/SOC_Estimator.obj
+../instrumented/SOC_Estimator_data.obj
+../instrumented/MeanMaxMin.obj

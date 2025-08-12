@@ -1,0 +1,126 @@
+/* USER CODE BEGIN (0) */
+#include "HL_sci.h"    // Communication SCI
+#include "SOC_CC.h"    // Modèle SOC_CC
+#include <string.h>    // memcpy
+#include "HL_rti.h"    // <<< AJOUT: Pilote RTI
+/* USER CODE END */
+
+/* Include Files */
+#include "HL_sys_common.h"
+
+/* USER CODE BEGIN (1) */
+
+// --- CONFIGURATION DU PROTOCOLE DE COMMUNICATION SÉRIE ---
+#define BYTES_PER_FLOAT sizeof(float)
+
+// Reçu de Simulink: V_cell[4], T_cell[4], Current[1] (supposé pour SOC_CC, même si V et T ne sont pas utilisés par ce modèle simple)
+#define NUM_FLOATS_RECEIVE 9
+#define TOTAL_RECEIVE_DATA_BYTES (NUM_FLOATS_RECEIVE * BYTES_PER_FLOAT)
+
+// Envoyé à Simulink: SOC_cell[4] + ExecutionTime[1]
+#define NUM_SOC_FLOATS_SEND 4      // Nombre de flottants pour les SOC (taille de rtY.y pour SOC_CC)
+#define NUM_TIME_FLOATS_SEND 1     // Nombre de flottants pour le temps d'exécution
+#define NUM_TOTAL_FLOATS_SEND (NUM_SOC_FLOATS_SEND + NUM_TIME_FLOATS_SEND) // Total = 5 flottants
+#define TOTAL_SEND_DATA_BYTES (NUM_TOTAL_FLOATS_SEND * BYTES_PER_FLOAT)  // 5 * 4 = 20 octets
+
+// Buffers
+uint8_t receive_byte_buffer[TOTAL_RECEIVE_DATA_BYTES];
+float   received_data_LE[NUM_FLOATS_RECEIVE];
+// La variable 'i' globale n'est pas nécessaire, on peut la déclarer localement dans les boucles for.
+uint8_t send_byte_buffer[TOTAL_SEND_DATA_BYTES]; // Taille augmentée pour inclure le temps
+const uint8_t terminator_bytes[2] = {'\r', '\n'};
+
+// --- FONCTIONS DE CONVERSION D'ENDIANNESS ---
+float bytes_BE_to_float_LE(uint8_t* be_bytes) {
+    union { float f; uint8_t le_bytes[4]; } converter;
+    converter.le_bytes[0] = be_bytes[3]; converter.le_bytes[1] = be_bytes[2];
+    converter.le_bytes[2] = be_bytes[1]; converter.le_bytes[3] = be_bytes[0];
+    return converter.f;
+}
+void float_LE_to_bytes_BE(float f_val, uint8_t* be_bytes_out) {
+    union { float f; uint8_t le_bytes[4]; } converter;
+    converter.f = f_val;
+    be_bytes_out[0] = converter.le_bytes[3]; be_bytes_out[1] = converter.le_bytes[2];
+    be_bytes_out[2] = converter.le_bytes[1]; be_bytes_out[3] = converter.le_bytes[0];
+}
+
+// --- CONSTANTES POUR LA MESURE DU TEMPS AVEC RTI FRC0 ---
+#define RTICLK_FREQUENCY_HZ 75000000.0F
+#define FRC0_PRESCALER_REGISTER_VALUE 0U
+#define FRC0_EFFECTIVE_PRESCALER (FRC0_PRESCALER_REGISTER_VALUE + 1.0F)
+#define FRC0_TICK_PERIOD_US ((FRC0_EFFECTIVE_PRESCALER / RTICLK_FREQUENCY_HZ) * 1000000.0F)
+#define FRC0_MAX_COUNT 0xFFFFFFFFUL
+/* USER CODE END */
+
+int main(void)
+{
+/* USER CODE BEGIN (3) */
+    sciInit();
+    rtiInit();                          // <<< AJOUT: Initialiser le module RTI
+    rtiStartCounter(rtiCOUNTER_BLOCK0); // <<< AJOUT: Démarrer le compteur FRC0
+
+    rtU.SOC0[0] = 0.7f;
+    rtU.SOC0[1] = 0.7f;
+    rtU.SOC0[2] = 0.7f;
+    rtU.SOC0[3] = 0.7f;
+    SOC_CC_initialize();
+
+    while ((sciREG1->FLR & (uint32_t)SCI_RX_INT) != 0U) {
+        (void)sciReceiveByte(sciREG1);
+    }
+
+    for(;;)
+    {
+        uint32_t startTime_ticks, endTime_ticks, execution_ticks;
+        float current_execution_time_us;
+        int i; // Déclarer 'i' localement
+
+        while ((sciREG1->FLR & (uint32_t)SCI_RX_INT) != 0U) {
+            (void)sciReceiveByte(sciREG1);
+        }
+
+        sciReceive(sciREG1, TOTAL_RECEIVE_DATA_BYTES, receive_byte_buffer);
+        volatile uint8_t term1_recv = (uint8_t)sciReceiveByte(sciREG1);
+        volatile uint8_t term2_recv = (uint8_t)sciReceiveByte(sciREG1);
+
+        for (i = 0; i < NUM_FLOATS_RECEIVE; ++i) {
+            received_data_LE[i] = bytes_BE_to_float_LE(&receive_byte_buffer[i * BYTES_PER_FLOAT]);
+        }
+
+        // Pour SOC_CC, seule Current1 est utilisée de rtU (en plus de SOC0 pour init)
+        rtU.Current1 = received_data_LE[8]; // Le 9ème float est le courant
+
+        // --- DÉBUT DE LA MESURE DU TEMPS ---
+        startTime_ticks = rtiREG1->CNT[0].FRC0;
+
+        SOC_CC_step(); // Calcule rtY.y
+
+        // --- FIN DE LA MESURE DU TEMPS ---
+        endTime_ticks = rtiREG1->CNT[0].FRC0;
+
+        if (endTime_ticks >= startTime_ticks) {
+            execution_ticks = endTime_ticks - startTime_ticks;
+        } else {
+            execution_ticks = (FRC0_MAX_COUNT - startTime_ticks) + endTime_ticks + 1;
+        }
+        current_execution_time_us = (float)execution_ticks * FRC0_TICK_PERIOD_US;
+
+        // Convertir les SOCs (4 flottants de rtY.y pour SOC_CC)
+        for (i = 0; i < NUM_SOC_FLOATS_SEND; ++i) { // NUM_SOC_FLOATS_SEND est 4
+            float_LE_to_bytes_BE(rtY.y[i], &send_byte_buffer[i * BYTES_PER_FLOAT]);
+        }
+
+        // Convertir le temps d'exécution et le placer après les SOCs
+        float_LE_to_bytes_BE(current_execution_time_us, &send_byte_buffer[NUM_SOC_FLOATS_SEND * BYTES_PER_FLOAT]);
+
+        // Envoyer les 5 flottants (4 SOCs + 1 Temps)
+        sciSend(sciREG1, TOTAL_SEND_DATA_BYTES, send_byte_buffer);
+        sciSend(sciREG1, 2, (uint8_t*)terminator_bytes);
+    }
+/* USER CODE END */
+}
+
+/* USER CODE BEGIN (4) */
+void sciNotification(sciBASE_t *sci, uint32 flags) { (void)sci; (void)flags; }
+void rtiNotification(rtiBASE_t *rtiREG_param, uint32 notification_param) { (void)rtiREG_param; (void)notification_param; }
+/* USER CODE END */

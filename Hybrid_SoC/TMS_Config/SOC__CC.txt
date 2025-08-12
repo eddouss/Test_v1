@@ -1,0 +1,149 @@
+/* USER CODE BEGIN (0) */
+#include "HL_sci.h"    // Pour la communication SCI HALCoGen
+#include "SOC_CC.h"    // Pour les fonctions et structures de données de votre modèle Simulink
+#include <string.h>    // Pour memcpy
+
+/* USER CODE END */
+
+/* Include Files */
+
+#include "HL_sys_common.h"
+
+/* USER CODE BEGIN (1) */
+
+// --- Configuration du protocole de communication ---
+#define BYTES_PER_FLOAT sizeof(float)
+
+// Reçu de Simulink: V_cell[4], T_cell[4], Current[1]
+#define NUM_FLOATS_RECEIVE 9
+#define TOTAL_RECEIVE_DATA_BYTES (NUM_FLOATS_RECEIVE * BYTES_PER_FLOAT)
+
+// Envoyé à Simulink: SOC_cell[4]
+#define NUM_FLOATS_SEND 4 // Correspond à la taille de rtY.y
+#define TOTAL_SEND_DATA_BYTES (NUM_FLOATS_SEND * BYTES_PER_FLOAT)
+
+// Buffers pour la communication
+uint8_t receive_byte_buffer[TOTAL_RECEIVE_DATA_BYTES]; // Buffer pour les octets bruts reçus (9 floats)
+float   received_data_LE[NUM_FLOATS_RECEIVE];        // Buffer pour stocker les 9 floats convertis en Little-Endian (CPU)
+int i = 0;
+uint8_t send_byte_buffer[TOTAL_SEND_DATA_BYTES];       // Buffer pour les octets bruts à envoyer (4 floats SOC)
+
+// Terminateur de paquet
+const uint8_t terminator_bytes[2] = {'\r', '\n'};
+
+// --- Fonctions de conversion d'Endianness ---
+// Convertit N octets Big-Endian en un float Little-Endian (format CPU)
+// Assurez-vous que be_bytes pointe vers le début des 4 octets du float.
+float bytes_BE_to_float_LE(uint8_t* be_bytes) {
+    union {
+        float f;
+        uint8_t le_bytes[4];
+    } converter;
+    // be_bytes[0] est MSB, be_bytes[3] est LSB
+    converter.le_bytes[0] = be_bytes[3]; // LSB
+    converter.le_bytes[1] = be_bytes[2];
+    converter.le_bytes[2] = be_bytes[1];
+    converter.le_bytes[3] = be_bytes[0]; // MSB
+    return converter.f;
+}
+
+// Convertit un float Little-Endian (format CPU) en N octets Big-Endian
+// be_bytes_out doit être un buffer d'au moins 4 octets.
+void float_LE_to_bytes_BE(float f_val, uint8_t* be_bytes_out) {
+    union {
+        float f;
+        uint8_t le_bytes[4];
+    } converter;
+    converter.f = f_val;
+    // converter.le_bytes[0] est LSB, converter.le_bytes[3] est MSB
+    be_bytes_out[0] = converter.le_bytes[3]; // MSB
+    be_bytes_out[1] = converter.le_bytes[2];
+    be_bytes_out[2] = converter.le_bytes[1];
+    be_bytes_out[3] = converter.le_bytes[0]; // LSB
+}
+
+/* USER CODE END */
+
+/** @fn void main(void)
+*   @brief Application main function
+*/
+/* USER CODE BEGIN (2) */
+/* USER CODE END */
+
+int main(void)
+{
+/* USER CODE BEGIN (3) */
+    // 1. Initialisation du matériel
+    sciInit(); // Initialise sciREG1 par défaut
+
+    // 2. Initialisation des données du modèle Simulink
+    //    SOC initial de 0.7 pour chaque cellule, comme demandé.
+    //    Ces valeurs seront utilisées par SOC_CC_initialize().
+    rtU.SOC0[0] = 0.7f;
+    rtU.SOC0[1] = 0.7f;
+    rtU.SOC0[2] = 0.7f;
+    rtU.SOC0[3] = 0.7f;
+
+    // Initialiser les états du modèle Simulink (une seule fois)
+    SOC_CC_initialize();
+
+    // Vider le buffer RX du SCI une fois au démarrage au cas où
+    while ((sciREG1->FLR & (uint32_t)SCI_RX_INT) != 0U) { // sciIsRxReady(sciREG1)
+        (void)sciReceiveByte(sciREG1);
+    }
+
+    // --- Boucle principale de l'application PIL ---
+    for(;;)
+    {
+        // Vider le buffer RX du SCI avant chaque nouvelle lecture
+        while ((sciREG1->FLR & (uint32_t)SCI_RX_INT) != 0U) {
+            (void)sciReceiveByte(sciREG1);
+        }
+
+        // === ÉTAPE 1: Recevoir les 9 flottants (octets Big-Endian) de Simulink ===
+        sciReceive(sciREG1, TOTAL_RECEIVE_DATA_BYTES, receive_byte_buffer); // Reçoit 9*4 = 36 octets
+
+        volatile uint8_t term1_recv = (uint8_t)sciReceiveByte(sciREG1);
+        volatile uint8_t term2_recv = (uint8_t)sciReceiveByte(sciREG1);
+
+        // === ÉTAPE 2: Convertir les octets reçus (Big-Endian) en floats (CPU Little-Endian) ===
+        for ( i = 0; i < NUM_FLOATS_RECEIVE; ++i) {
+            received_data_LE[i] = bytes_BE_to_float_LE(&receive_byte_buffer[i * BYTES_PER_FLOAT]);
+        }
+
+        // === ÉTAPE 3: Préparer les entrées pour le modèle SOC_CC ===
+        // Ordre supposé des 9 flottants reçus (après conversion en LE pour le CPU):
+        // received_data_LE[0..3]: V_cell1 à V_cell4 (gardées pour un usage futur, non utilisées par SOC_CC.c)
+        // received_data_LE[4..7]: T_cell1 à T_cell4 (gardées pour un usage futur, non utilisées par SOC_CC.c)
+        // received_data_LE[8]:    Current1
+
+        rtU.Current1 = received_data_LE[8]; // Le dernier des 9 flottants est le courant
+
+        // rtU.SOC0 a déjà été initialisé avant la boucle. Si SOC0 devait être mis à jour
+        // dynamiquement par Simulink, il faudrait l'inclure dans les 9 flottants reçus
+        // et le réassigner ici avant SOC_CC_step(). Pour l'instant, il est fixe à 0.7.
+
+        // === ÉTAPE 4: Exécuter une étape du modèle Simulink ===
+        SOC_CC_step(); // Calcule rtY.y (les 4 SOCs)
+
+        // === ÉTAPE 5: Convertir les SOCs calculés (CPU Little-Endian) en octets Big-Endian ===
+        for ( i = 0; i < NUM_FLOATS_SEND; ++i) { // NUM_FLOATS_SEND est 4
+            float_LE_to_bytes_BE(rtY.y[i], &send_byte_buffer[i * BYTES_PER_FLOAT]);
+        }
+
+        // === ÉTAPE 6: Envoyer les 4 SOCs (octets Big-Endian) à Simulink ===
+        sciSend(sciREG1, TOTAL_SEND_DATA_BYTES, send_byte_buffer); // Envoie 4*4 = 16 octets
+        sciSend(sciREG1, 2, (uint8_t*)terminator_bytes);
+    }
+/* USER CODE END */
+    // return 0; // Inatteignable
+}
+
+/* USER CODE BEGIN (4) */
+// Fonction de notification SCI (callback) - Définition minimale
+void sciNotification(sciBASE_t *sci, uint32 flags)
+{
+    (void)sci;
+    (void)flags;
+}
+/* USER CODE END */

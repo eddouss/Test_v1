@@ -1,0 +1,215 @@
+/** @file HL_sys_main.c 
+*   @brief Application main file
+*   @date 11-Dec-2018
+*   @version 04.07.01
+*
+*   This file contains an empty main function,
+*   which can be used for the application.
+*/
+
+/* 
+* Copyright (C) 2009-2018 Texas Instruments Incorporated - www.ti.com  
+* 
+* 
+*  Redistribution and use in source and binary forms, with or without 
+*  modification, are permitted provided that the following conditions 
+*  are met:
+*
+*    Redistributions of source code must retain the above copyright 
+*    notice, this list of conditions and the following disclaimer.
+*
+*    Redistributions in binary form must reproduce the above copyright
+*    notice, this list of conditions and the following disclaimer in the 
+*    documentation and/or other materials provided with the   
+*    distribution.
+*
+*    Neither the name of Texas Instruments Incorporated nor the names of
+*    its contributors may be used to endorse or promote products derived
+*    from this software without specific prior written permission.
+*
+*  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS 
+*  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT 
+*  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+*  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT 
+*  OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, 
+*  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT 
+*  LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+*  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+*  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT 
+*  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE 
+*  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*
+*/
+
+
+/* USER CODE BEGIN (0) */
+#include "HL_sci.h"
+#include "UKF_SOC_416.h" // <<< CHANGÉ pour le nouveau modèle
+#include <string.h>
+#include "HL_rti.h"
+/* USER CODE END */
+
+/* Include Files */
+
+#include "HL_sys_common.h"
+
+/* USER CODE BEGIN (1) */
+
+#define BYTES_PER_FLOAT sizeof(float)
+
+// Reçu de Simulink: 1x V_in, 1x T_in, 1x I_in (scalaires)
+#define NUM_FLOATS_RECEIVE_SCALAR 3
+#define TOTAL_RECEIVE_SCALAR_BYTES (NUM_FLOATS_RECEIVE_SCALAR * BYTES_PER_FLOAT) // 3 * 4 = 12 octets
+
+// Envoyé à Simulink: SOC_cell1, SOC_cell140, SOC_cell280, SOC_cell416 + ExecutionTime
+#define NUM_SPECIFIC_SOC_SEND 4
+#define NUM_TIME_FLOATS_SEND 1
+#define NUM_TOTAL_FLOATS_SEND (NUM_SPECIFIC_SOC_SEND + NUM_TIME_FLOATS_SEND) // 5 flottants
+#define TOTAL_SEND_DATA_BYTES (NUM_TOTAL_FLOATS_SEND * BYTES_PER_FLOAT)    // 5 * 4 = 20 octets
+
+// Buffers
+uint8_t receive_scalar_byte_buffer[TOTAL_RECEIVE_SCALAR_BYTES];
+float   received_scalars_LE[NUM_FLOATS_RECEIVE_SCALAR]; // V_in, T_in, I_in en LE
+uint8_t send_specific_data_buffer[TOTAL_SEND_DATA_BYTES];
+const uint8_t terminator_bytes[2] = {'\r', '\n'};
+float execution_Time=0;
+
+
+// --- Fonctions de conversion d'Endianness (inchangées) ---
+float bytes_BE_to_float_LE(uint8_t* be_bytes) {
+    union { float f; uint8_t le_bytes[4]; } c;
+    c.le_bytes[0]=be_bytes[3]; c.le_bytes[1]=be_bytes[2]; c.le_bytes[2]=be_bytes[1]; c.le_bytes[3]=be_bytes[0];
+    return c.f;
+}
+void float_LE_to_bytes_BE(float f_val, uint8_t* be_bytes_out) {
+    union { float f; uint8_t le_bytes[4]; } c;
+    c.f = f_val;
+    be_bytes_out[0]=c.le_bytes[3]; be_bytes_out[1]=c.le_bytes[2]; be_bytes_out[2]=c.le_bytes[1]; be_bytes_out[3]=c.le_bytes[0];
+}
+
+
+/*
+// --- CONSTANTES POUR LA MESURE DU TEMPS AVEC RTI FRC0 (inchangées) ---
+#define RTICLK_FREQUENCY_HZ 75000000.0F
+#define FRC0_PRESCALER_REGISTER_VALUE 0U
+#define FRC0_EFFECTIVE_PRESCALER (FRC0_PRESCALER_REGISTER_VALUE + 1.0F)
+#define FRC0_TICK_PERIOD_US ((FRC0_EFFECTIVE_PRESCALER / RTICLK_FREQUENCY_HZ) * 1000000.0F)
+#define FRC0_MAX_COUNT 0xFFFFFFFFUL
+*/
+
+
+/* USER CODE END */
+
+/** @fn void main(void)
+*   @brief Application main function
+*   @note This function is empty by default.
+*
+*   This function is called after startup.
+*   The user can use this function to implement the application.
+*/
+
+/* USER CODE BEGIN (2) */
+/* USER CODE END */
+
+int main(void)
+{
+/* USER CODE BEGIN (3) */
+    int i; // Déclaration pour les boucles for
+
+    sciInit();
+    rtiInit();
+   // rtiStartCounter(rtiREG1, rtiCOUNTER_BLOCK0);
+
+    // Initialisation des données pour les 416 cellules
+    for (i = 0; i < 416; ++i) {
+        rtU.SOC0[i] = 0.62f;
+        rtU.InitialR0[i] = 0.9f; // 9mOhm, ajustez si 0.9 Ohms est voulu (0.9f)
+    }
+
+
+
+    UKF_SOC_416_initialize(); // <<< CHANGÉ
+
+    while ((sciREG1->FLR & (uint32_t)SCI_RX_INT) != 0U) {
+        (void)sciReceiveByte(sciREG1);
+    }
+
+    for(;;)
+    {
+       // uint32_t startTime_ticks, endTime_ticks, execution_ticks;
+        //float total_execution_time_us;
+        float V_input_scalar, T_input_scalar, I_input_scalar;
+        while ((sciREG1->FLR & (uint32_t)SCI_RX_INT) != 0U) {
+            (void)sciReceiveByte(sciREG1);
+        }
+
+        // === ÉTAPE 1: Recevoir 3 flottants scalaires (octets Big-Endian) de Simulink ===
+        sciReceive(sciREG1, TOTAL_RECEIVE_SCALAR_BYTES, receive_scalar_byte_buffer); // Reçoit 3*4 = 12 octets
+
+        volatile uint8_t term1_recv = (uint8_t)sciReceiveByte(sciREG1);
+        volatile uint8_t term2_recv = (uint8_t)sciReceiveByte(sciREG1);
+
+        // === ÉTAPE 2: Convertir les octets reçus (BE) en floats (CPU LE) ===
+        V_input_scalar = bytes_BE_to_float_LE(&receive_scalar_byte_buffer[0 * BYTES_PER_FLOAT]);
+        T_input_scalar = bytes_BE_to_float_LE(&receive_scalar_byte_buffer[1 * BYTES_PER_FLOAT]);
+        I_input_scalar = bytes_BE_to_float_LE(&receive_scalar_byte_buffer[2 * BYTES_PER_FLOAT]);
+
+        // === ÉTAPE 3: Préparer les entrées pour le modèle UKF_SOC_416 ===
+        // Dupliquer V_input_scalar et T_input_scalar pour les 416 cellules
+        for (i = 0; i < 416; ++i) {
+            rtU.CellVoltage[i] = V_input_scalar;
+            rtU.CellTemperature[i] = T_input_scalar;
+            // rtU.SOC0[i] et rtU.R00[i] sont déjà initialisés et restent constants
+        }
+        rtU.Current = I_input_scalar; // Le courant est le même pour toutes les cellules (pack courant)
+
+        // --- DÉBUT DE LA MESURE DU TEMPS ---
+        execution_Time=0;
+        _enable_IRQ();
+        // Configure and start RTI Compare 0 for D1
+        rtiEnableNotification(rtiREG1, rtiNOTIFICATION_COMPARE0);
+        rtiStartCounter(rtiREG1, rtiCOUNTER_BLOCK0);
+        // === ÉTAPE 4: Exécuter une étape du modèle UKF_SOC_416 (traite les 416 cellules) ===
+        UKF_SOC_416_step(); // <<< CHANGÉ
+
+        // --- FIN DE LA MESURE DU TEMPS ---
+        _disable_IRQ();
+
+
+        // === ÉTAPE 5: Préparer les SOCs spécifiques et le temps total pour l'envoi (conversion LE -> BE) ===
+        // rtY.SOC contient maintenant les SOCs pour les 416 cellules (en LE)
+
+        // SOC cellule 1 (index 0)
+        float_LE_to_bytes_BE(rtY.SOC[0],   &send_specific_data_buffer[0 * BYTES_PER_FLOAT]);
+        // SOC cellule 140 (index 139)
+        float_LE_to_bytes_BE(rtY.SOC[139], &send_specific_data_buffer[1 * BYTES_PER_FLOAT]);
+        // SOC cellule 280 (index 279)
+        float_LE_to_bytes_BE(rtY.SOC[279], &send_specific_data_buffer[2 * BYTES_PER_FLOAT]);
+        // SOC cellule 416 (index 415)
+        float_LE_to_bytes_BE(rtY.SOC[415], &send_specific_data_buffer[3 * BYTES_PER_FLOAT]);
+
+        // Temps d'exécution total
+        float_LE_to_bytes_BE(execution_Time*0.1, &send_specific_data_buffer[4 * BYTES_PER_FLOAT]); // 5ème float
+
+        // === ÉTAPE 6: Envoyer les 5 flottants (4 SOCs spécifiques + 1 Temps) à Simulink ===
+        sciSend(sciREG1, TOTAL_SEND_DATA_BYTES, send_specific_data_buffer);
+        sciSend(sciREG1, 2, (uint8_t*)terminator_bytes);
+    }
+/* USER CODE END */
+
+    return 0;
+}
+
+
+/* USER CODE BEGIN (4) */
+void sciNotification(sciBASE_t *sci, uint32 flags) { (void)sci; (void)flags; }
+void rtiNotification(rtiBASE_t *rtiREG, uint32 notification)
+{
+
+    if (notification == rtiNOTIFICATION_COMPARE0)
+       {
+        execution_Time ++;
+       }
+
+}
+/* USER CODE END */

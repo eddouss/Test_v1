@@ -1,0 +1,113 @@
+// Union pour la conversion (peut rester globale ou être passée par référence)
+union DataConverter {
+  byte b[sizeof(float) * 9]; // Assez grand pour 9 floats (36 octets)
+  float fval[9];             // Pour accéder aux floats individuellement
+};
+
+DataConverter dataBuffer; // On peut l'appeler dataBuffer pour plus de clarté
+
+// Constantes de configuration
+const int NUM_VOLTAGES    = 4;
+const int NUM_TEMPERATURES = 4;
+const int NUM_CURRENT      = 1; // Toujours 1 pour le courant pack
+const int NUM_FLOATS_TOTAL = NUM_VOLTAGES + NUM_TEMPERATURES + NUM_CURRENT; // Total 9
+
+const int BYTES_PER_FLOAT   = sizeof(float);
+const int TOTAL_DATA_BYTES  = NUM_FLOATS_TOTAL * BYTES_PER_FLOAT;
+
+// --- Définissez vos offsets ici ---
+const float VOLTAGE_OFFSET = 10.0f;
+const float TEMP_OFFSET    = 50.0f;
+const float CURRENT_OFFSET = 50.0f;
+// ---------------------------------
+
+// Prototypes des fonctions
+bool receiveDataFromSimulink(DataConverter& buffer);
+void applyOffsets(DataConverter& buffer);
+void sendDataToSimulink(const DataConverter& buffer);
+
+void setup() {
+  Serial.begin(115200); // Doit correspondre à la configuration Simulink
+  while (!Serial) {
+    ; // Attendre la connexion série si nécessaire (pour certaines cartes)
+  }
+  //Serial.println("Arduino Ready - Structured Code"); // Message de débogage optionnel
+}
+
+void loop() {
+  if (receiveDataFromSimulink(dataBuffer)) {
+    applyOffsets(dataBuffer);
+    sendDataToSimulink(dataBuffer);
+  }
+}
+
+/**
+ * @brief Tente de lire les données envoyées par Simulink via le port série.
+ * @param buffer Référence à l'union DataConverter où stocker les données lues.
+ * @return true si les données ont été lues avec succès, false sinon.
+ */
+bool receiveDataFromSimulink(DataConverter& buffer) {
+  // Attendre que toutes les données du paquet soient disponibles
+  // TOTAL_DATA_BYTES pour les données float + 2 pour CR LF
+  if (Serial.available() >= (TOTAL_DATA_BYTES + 2)) {
+    // Lire les octets des données
+    Serial.readBytes(buffer.b, TOTAL_DATA_BYTES);
+
+    // Consommer les terminateurs CR et LF du buffer série
+    // C'est important pour que le prochain Serial.available() soit correct
+    // et pour éviter qu'ils soient interprétés comme des données au prochain tour.
+    char terminator1 = Serial.read(); // Lire le premier terminateur attendu (CR)
+    char terminator2 = Serial.read(); // Lire le second terminateur attendu (LF)
+
+    // Vérification optionnelle des terminateurs (pour plus de robustesse)
+    if (terminator1 == '\r' && terminator2 == '\n') {
+      //Serial.println("Data received successfully with CR LF."); // Débogage
+      return true;
+    } else {
+      // Les terminateurs n'étaient pas ceux attendus. Cela pourrait indiquer une désynchronisation.
+      // Vider le reste du buffer pour tenter de se resynchroniser.
+      //Serial.print("Warning: Unexpected terminators. T1="); Serial.print(terminator1, HEX); Serial.print(" T2="); Serial.println(terminator2, HEX); // Débogage
+      while(Serial.available() > 0) {
+        Serial.read();
+      }
+      return false;
+    }
+  }
+  return false; // Pas assez de données disponibles
+}
+
+/**
+ * @brief Applique les offsets définis aux données dans le buffer.
+ * @param buffer Référence à l'union DataConverter contenant les données à modifier.
+ */
+void applyOffsets(DataConverter& buffer) {
+  // L'ordre des données dans buffer.fval[] est supposé être :
+  // Indices 0 à (NUM_VOLTAGES - 1) : Tensions
+  // Indices NUM_VOLTAGES à (NUM_VOLTAGES + NUM_TEMPERATURES - 1) : Températures
+  // Indice (NUM_VOLTAGES + NUM_TEMPERATURES) : Courant
+
+  // Tensions
+  for (int i = 0; i < NUM_VOLTAGES; i++) {
+    buffer.fval[i] += VOLTAGE_OFFSET;
+  }
+
+  // Températures
+  for (int i = NUM_VOLTAGES; i < (NUM_VOLTAGES + NUM_TEMPERATURES); i++) {
+    buffer.fval[i] += TEMP_OFFSET;
+  }
+
+  // Courant (le dernier float dans le tableau)
+  buffer.fval[NUM_FLOATS_TOTAL - 1] += CURRENT_OFFSET;
+}
+
+/**
+ * @brief Envoie les données du buffer à Simulink via le port série.
+ * @param buffer Référence constante à l'union DataConverter contenant les données à envoyer.
+ */
+void sendDataToSimulink(const DataConverter& buffer) {
+  Serial.write(buffer.b, TOTAL_DATA_BYTES); // Envoie les octets des floats
+  Serial.write((byte)'\r'); // CR
+  Serial.write((byte)'\n'); // LF
+  Serial.flush();           // S'assurer que tout est envoyé
+  //Serial.println("Data sent to Simulink."); // Débogage
+}
